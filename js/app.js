@@ -278,7 +278,7 @@ function tempsRestant() {
 
 let envoiEnCours = false;
 async function verifierReponse(sql, res, erreur) {
-  if (corrige) { garderSqlCorrige(); return; } // Corrigé : la requête du prof n'est jamais envoyée.
+  if (corrige) { garderSqlCorrige(); jugerCorrige(res, erreur); return; } // Corrigé : la requête du prof n'est jamais envoyée.
   const q = questionCourante();
   if (!q) return;
   const run = q.run_id;
@@ -556,6 +556,25 @@ function garderSqlCorrige() {
   ecrire("corrige-sql", tout);
 }
 
+// Checks the teacher's query in the browser, with the same rules as the server. Nothing is sent.
+async function jugerCorrige(res, erreur) {
+  const idx = corrige.idx;
+  const q = corrige.questions.find((x) => x.idx === idx);
+  const r = $("#k-retour");
+  const dire = (classe, texte) => { if (corrige?.idx === idx) { r.className = "retour " + classe; r.textContent = texte; } };
+  if (!q?.empreinte) return dire("", "(Pas de solution enregistrée pour vérifier cette question.)");
+  if (erreur) return dire("ko", "✘ La requête contient une erreur.");
+  const emp = await empreintes(res, q.verif, q.tri, corrige.run);
+  if (!emp) return dire("ko", "✘ La requête doit renvoyer la colonne id.");
+  if (emp.empreinte === q.empreinte) return dire("ok", "✔ Bonne réponse.");
+  const n = res.lignes.length;
+  if (q.verif === "valeurs" && res.colonnes.length !== q.nb_colonnes) return dire("ko", `✘ Il faut ${q.nb_colonnes} colonne(s), la requête en renvoie ${res.colonnes.length}.`);
+  if (n > q.nb_lignes) return dire("ko", `✘ ${n} ligne(s), c'est trop (il en faut ${q.nb_lignes}).`);
+  if (n < q.nb_lignes) return dire("ko", `✘ ${n} ligne(s), il en manque (il en faut ${q.nb_lignes}).`);
+  if (q.tri !== "non" && emp.empreinte_ens === q.empreinte_ens) return dire("ko", "✘ Les bonnes lignes, mais pas dans le bon ordre.");
+  dire("ko", "✘ Le bon nombre de lignes, mais pas les bonnes.");
+}
+
 function afficherCorrige(nouvelleQuestion) {
   const actif = !!corrige && ctx.backend.estProf();
   $("#bandeau-corrige").hidden = !actif;
@@ -576,6 +595,8 @@ function afficherCorrige(nouvelleQuestion) {
     <span><b>${formatDuree(st.tempsMoyen)}</b> en moyenne</span>
     <span class="k-podium">${st.podium.map((p, i) => `<span title="${formatDuree(p.duree_ms)}">${medailles[i]} ${esc(p.nom)}</span>`).join("")}</span>`;
   if (nouvelleQuestion) {
+    $("#k-retour").className = "retour";
+    $("#k-retour").textContent = "";
     $("#requete").value = lire("corrige-sql", {})[corrige.run]?.[corrige.idx] || "";
     curseur = null;
     afficherResultat(M.executer(REQUETE_DEFAUT));
