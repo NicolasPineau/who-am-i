@@ -597,7 +597,18 @@ function rendreTableau() {
         return `<td class="ko num">✘<br><small>${c.tentatives} essai${c.tentatives > 1 ? "s" : ""}</small></td>`;
       }).join("")}
       <td class="num"><b>${el.trouvees} / ${d.n}</b></td><td class="num">${formatDuree(el.total)}</td></tr>`).join("");
-  zone.innerHTML = `<div class="tableau-conteneur"><table class="tableau res"><thead><tr><th>Élève</th>${entetes}<th>Trouvées</th><th>Temps total</th></tr></thead><tbody>${corps}</tbody></table></div>`;
+  const html = `<div class="tableau-conteneur"><table class="tableau res"><thead><tr><th>Élève</th>${entetes}<th>Trouvées</th><th>Temps total</th></tr></thead><tbody>${corps}</tbody></table></div>`;
+  // The table is refreshed every few seconds: redraw it only if it changed, and keep its scroll position.
+  const ancien = zone.querySelector(".tableau-conteneur");
+  if (ancien && zone.dataset.html === html) return;
+  const garder = ancien && zone.dataset.run === String(runResultats);
+  const haut = garder ? ancien.scrollTop : 0, gauche = garder ? ancien.scrollLeft : 0;
+  zone.innerHTML = html;
+  zone.dataset.html = html;
+  zone.dataset.run = String(runResultats);
+  const nouveau = zone.querySelector(".tableau-conteneur");
+  nouveau.scrollTop = haut;
+  nouveau.scrollLeft = gauche;
 }
 
 function exporterCSV() {
