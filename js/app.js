@@ -536,6 +536,16 @@ async function allerA(i) {
   if (corrige?.run === run) afficherCorrige(false);
 }
 
+// Left and right arrows change the question, in any tab, except while typing in a field that has text.
+document.addEventListener("keydown", (e) => {
+  if (!corrige || !ctx.backend.estProf() || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  const champ = e.target.closest?.("input, textarea, select, [contenteditable='true']");
+  if (champ && (champ.tagName === "SELECT" || (champ.isContentEditable ? champ.textContent : champ.value))) return;
+  e.preventDefault();
+  allerA(corrige.idx + (e.key === "ArrowRight" ? 1 : -1));
+});
+
 function afficherCorrige(nouvelleQuestion) {
   const actif = !!corrige && ctx.backend.estProf();
   $("#bandeau-corrige").hidden = !actif;
