@@ -343,9 +343,13 @@ async function rafraichirReponses(force) {
 }
 
 // Par élève et par question : { tentatives, trouve, duree_ms (1re bonne réponse) }
+// The teacher's own test answers are never counted in the stats.
+const estProfTest = (r) => /^prof\s*test$/i.test((r.eleve_nom || "").trim());
+
 function synthese(liste) {
   const eleves = new Map();
   for (const r of liste) {
+    if (estProfTest(r)) continue;
     if (!eleves.has(r.eleve_id)) eleves.set(r.eleve_id, { id: r.eleve_id, nom: r.eleve_nom, q: new Map(), rattrapage_id: r.rattrapage_id || null, premier: r.recu_le || "" });
     const el = eleves.get(r.eleve_id);
     el.nom = r.eleve_nom;
@@ -450,7 +454,7 @@ function rendreStatsCorrection() {
   const zone = $("#p-stats");
   if (!zone || ctx.etat.mode !== "correction") return;
   const idx = ctx.etat.correction_index;
-  const liste = (reponsesCache.run === ctx.etat.run_id ? reponsesCache.liste : []).filter((r) => r.question_index === idx);
+  const liste = (reponsesCache.run === ctx.etat.run_id ? reponsesCache.liste : []).filter((r) => r.question_index === idx && !estProfTest(r));
   const syn = synthese(reponsesCache.run === ctx.etat.run_id ? reponsesCache.liste : []);
   const participants = syn.length;
   const surQ = syn.map((el) => el.q.get(idx)).filter(Boolean);
