@@ -63,6 +63,19 @@
       <p class="retour">Tu peux continuer à faire des requêtes librement en attendant la correction.</p>
     </section>
 
+    <!-- Corrigé en classe : vue du prof seul, rien n'est envoyé aux élèves -->
+    <section id="bandeau-corrige" class="bandeau corrige" hidden>
+      <div class="bandeau-haut">
+        <button id="k-prec" class="btn" type="button">◀</button>
+        <select id="k-choix" aria-label="Aller à la question"></select>
+        <button id="k-suiv" class="btn" type="button">▶</button>
+        <span id="k-notion" class="q-notion"></span>
+        <button id="k-quitter" class="btn btn-discret" type="button" style="margin-left:auto">Quitter le corrigé</button>
+      </div>
+      <p id="k-consigne" class="consigne"></p>
+      <div id="k-stats" class="k-stats"></div>
+    </section>
+
     <section class="zone-requete">
       <label for="requete" class="sr-only">Requête SQL</label>
       <div class="prompt">

@@ -493,6 +493,7 @@ async function rendreResultats() {
       <select id="p-histo"><option>Chargement…</option></select>
       <button class="btn" id="p-actualiser">Actualiser</button>
       <button class="btn" id="p-csv">Exporter (CSV)</button>
+      <button class="btn" id="p-corrige">Corrigé en classe (moi seul)</button>
       <button class="btn" id="p-corriger-ancienne">Corriger cette évaluation</button>
       <button class="btn btn-danger" id="p-suppr">Supprimer</button>
     </div>
@@ -517,6 +518,9 @@ async function rendreResultats() {
     runResultats = null;
     rendreResultats();
   });
+  zone.querySelector("#p-corrige").addEventListener("click", () => {
+    if (runResultats) ctx.ouvrirCorrige?.(runResultats);
+  });
   zone.querySelector("#p-corriger-ancienne").addEventListener("click", async () => {
     if (!runResultats) return;
     if (ctx.etat.mode === "evaluation" && !confirm("Une évaluation est en cours. L'arrêter pour passer en correction ?")) return;
@@ -535,14 +539,14 @@ async function chargerResultats() {
   rendreTableau();
 }
 
-function donneesTableau() {
-  const ev = ctx.evaluationsConnues?.get(runResultats) || (ctx.evaluation?.id === runResultats ? ctx.evaluation : null);
-  if (!ev || reponsesCache.run !== runResultats) return null;
+function donneesTableau(run = runResultats, reponses = reponsesCache.run === run ? reponsesCache.liste : null) {
+  const ev = ctx.evaluationsConnues?.get(run) || (ctx.evaluation?.id === run ? ctx.evaluation : null);
+  if (!ev || !reponses) return null;
   const n = ev.nb_questions;
-  const questions = questionsParRun.get(runResultats) || [];
+  const questions = questionsParRun.get(run) || [];
   // Regroupe par élève de la liste (un élève peut s'être connecté sur deux postes)
   const parCle = new Map();
-  const entrees = synthese(reponsesCache.liste).map((el) => {
+  const entrees = synthese(reponses).map((el) => {
     const m = classe.length ? identifier(el.nom) : null;
     return { el, m, cle: m ? "m:" + m.id : "e:" + el.nom };
   });
@@ -848,4 +852,47 @@ async function rendreRattrapage() {
       try { await ctx.backend.supprimerRattrapage(b.dataset.supprRatt); await rendreRattrapage(); } catch (err) { alert("Erreur : " + (err.message || err)); }
     }
   });
+}
+
+// ---------------------------------------------------------------------------
+// Corrigé en classe : vue du prof seul (rien n'est envoyé aux élèves)
+// ---------------------------------------------------------------------------
+
+let corrigeCache = { run: null, liste: null };
+
+// Charge l'évaluation, ses questions, la classe et les réponses à jour.
+export async function chargerCorrige(run) {
+  if (!ctx.evaluationsConnues?.has(run)) {
+    const evals = await ctx.backend.listeEvaluations();
+    ctx.evaluationsConnues = new Map(evals.map((e) => [e.id, e]));
+  }
+  const ev = ctx.evaluationsConnues.get(run);
+  if (!ev) throw new Error("Évaluation introuvable.");
+  if (!classe.length) await chargerClasse();
+  questionsParRun.delete(run);
+  const questions = await questionsDe(run);
+  corrigeCache = { run, liste: await ctx.backend.reponses(run) };
+  return { ev, questions };
+}
+
+// Prénom et initiale du nom pour le podium (nom saisi si l'élève n'est pas reconnu).
+function nomCourt(el) {
+  return el.membre ? `${el.membre.prenom} ${el.membre.nom[0] || ""}.` : el.nom.replace(/ \?$/, "");
+}
+
+// Stats d'une question : élèves qui ont trouvé, moyennes et les 3 plus rapides.
+export function statsCorrige(run, idx) {
+  const d = donneesTableau(run, corrigeCache.run === run ? corrigeCache.liste : null);
+  if (!d) return null;
+  const participants = d.lignes.filter((l) => !l.absent);
+  const ok = participants.map((l) => ({ l, c: l.q.get(idx) })).filter((x) => x.c?.trouve);
+  const moyenne = (t) => (t.length ? t.reduce((a, b) => a + b, 0) / t.length : null);
+  return {
+    trouves: ok.length,
+    participants: participants.length,
+    tempsMoyen: moyenne(ok.map((x) => x.c.duree_ms)),
+    essaisMoyen: moyenne(ok.map((x) => x.c.tentative_ok)),
+    podium: [...ok].sort((a, b) => a.c.duree_ms - b.c.duree_ms).slice(0, 3)
+      .map((x) => ({ nom: nomCourt(x.l), duree_ms: x.c.duree_ms })),
+  };
 }

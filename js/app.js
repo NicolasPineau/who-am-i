@@ -4,7 +4,7 @@ import { avatarSVG } from "./avatar.js";
 import { empreintes } from "./empreinte.js";
 import { creerBackend } from "./backend.js";
 import { rendreMemo } from "./memo.js";
-import { initProf } from "./prof.js";
+import { initProf, chargerCorrige, statsCorrige } from "./prof.js";
 import { esc, formatDuree } from "./util.js";
 
 const $ = (s) => document.querySelector(s);
@@ -277,6 +277,7 @@ function tempsRestant() {
 
 let envoiEnCours = false;
 async function verifierReponse(sql, res, erreur) {
+  if (corrige) return; // Corrigé : la requête du prof n'est jamais envoyée.
   const q = questionCourante();
   if (!q) return;
   const run = q.run_id;
@@ -486,10 +487,81 @@ async function appliquerEtat(e) {
   afficherQuestion();
   afficherFin();
   afficherCorrection();
+  afficherCorrige(false);
   if (e.mode === "libre" && ancien.mode && ancien.mode !== "libre") {
     $("#q-retour").textContent = "";
   }
   ctx.ecouteurs.forEach((f) => f(e, "etat"));
+}
+
+// ---------- Corrigé en classe : le prof seul, rien n'est envoyé aux élèves ----------
+let corrige = null; // { run, idx, n, questions }
+
+function sauverCorrige() {
+  try {
+    if (corrige) sessionStorage.setItem("corrige", JSON.stringify({ run: corrige.run, idx: corrige.idx }));
+    else sessionStorage.removeItem("corrige");
+  } catch { /* rien */ }
+}
+
+async function ouvrirCorrige(run, idx = 0) {
+  let donnees;
+  try { donnees = await chargerCorrige(run); } catch (e) { alert("Erreur : " + (e.message || e)); return; }
+  const n = donnees.ev.nb_questions;
+  corrige = { run, idx: Math.min(Math.max(0, idx), n - 1), n, questions: donnees.questions };
+  $("#k-choix").innerHTML = donnees.questions.map((q) => `<option value="${q.idx}">Question ${q.idx + 1} / ${n}</option>`).join("");
+  sauverCorrige();
+  ouvrirOnglet("jeu");
+  afficherCorrige(true);
+}
+
+function quitterCorrige() {
+  corrige = null;
+  sauverCorrige();
+  $("#bandeau-corrige").hidden = true;
+  $("#requete").value = REQUETE_DEFAUT;
+  curseur = null;
+  executerRequete({ evaluer: false });
+  appliquerEtat(ctx.etat);
+}
+
+// Change de question, puis recharge les réponses pour avoir des stats à jour.
+async function allerA(i) {
+  if (!corrige || i < 0 || i >= corrige.n) return;
+  corrige.idx = i;
+  sauverCorrige();
+  afficherCorrige(true);
+  const run = corrige.run;
+  try { await chargerCorrige(run); } catch (e) { console.warn(e); return; }
+  if (corrige?.run === run) afficherCorrige(false);
+}
+
+function afficherCorrige(nouvelleQuestion) {
+  const actif = !!corrige && ctx.backend.estProf();
+  $("#bandeau-corrige").hidden = !actif;
+  if (!actif) return;
+  ["#bandeau-question", "#bandeau-correction", "#bandeau-fin"].forEach((s) => { $(s).hidden = true; });
+  const q = corrige.questions.find((x) => x.idx === corrige.idx);
+  $("#k-choix").value = String(corrige.idx);
+  $("#k-prec").disabled = corrige.idx <= 0;
+  $("#k-suiv").disabled = corrige.idx >= corrige.n - 1;
+  $("#k-notion").textContent = q?.notion || "";
+  $("#k-consigne").textContent = q?.consigne || "";
+  const st = statsCorrige(corrige.run, corrige.idx);
+  const medailles = ["🥇", "🥈", "🥉"];
+  const chiffre = (v) => (v == null ? "—" : v.toLocaleString("fr-FR", { maximumFractionDigits: 1 }));
+  $("#k-stats").innerHTML = !st ? "" : `
+    <span><b>${st.trouves} / ${st.participants}</b> ont trouvé</span>
+    <span><b>${chiffre(st.essaisMoyen)}</b> essai${st.essaisMoyen > 1 ? "s" : ""} en moyenne</span>
+    <span><b>${formatDuree(st.tempsMoyen)}</b> en moyenne</span>
+    <span class="k-podium">${st.podium.map((p, i) => `<span title="${formatDuree(p.duree_ms)}">${medailles[i]} ${esc(p.nom)}</span>`).join("")}</span>`;
+  if (nouvelleQuestion) {
+    $("#requete").value = "";
+    curseur = null;
+    afficherResultat(M.executer(REQUETE_DEFAUT));
+    afficherMessage("info", "Tape la requête avec la classe, puis clique sur OK.");
+    $("#requete").focus();
+  }
 }
 
 // ---------- Rattrapage : l'élève avance seul avec son lien personnel ----------
@@ -632,7 +704,7 @@ async function demarrer() {
   $("#btn-reinit").addEventListener("click", () => {
     curseur = null;
     // Pendant une évaluation, on vide simplement le prompt (pas de requête toute faite)
-    if (ctx.etat.mode === "evaluation" || ctx.ratt) { t.value = ""; t.focus(); return; }
+    if (ctx.etat.mode === "evaluation" || ctx.ratt || corrige) { t.value = ""; t.focus(); return; }
     t.value = REQUETE_DEFAUT;
     executerRequete({ evaluer: false });
   });
@@ -661,6 +733,11 @@ async function demarrer() {
   executerRequete({ evaluer: false });
 
   ctx.backend = await creerBackend();
+  ctx.ouvrirCorrige = ouvrirCorrige;
+  $("#k-prec").addEventListener("click", () => allerA(corrige.idx - 1));
+  $("#k-suiv").addEventListener("click", () => allerA(corrige.idx + 1));
+  $("#k-choix").addEventListener("change", (e) => allerA(Number(e.target.value)));
+  $("#k-quitter").addEventListener("click", quitterCorrige);
   ctx.essayer = (sql) => { ouvrirOnglet("jeu"); t.value = sql; curseur = null; executerRequete({ evaluer: false }); };
   rendreMemo($("#onglet-memo"), ctx);
   initProf($("#onglet-prof"), ctx);
@@ -679,6 +756,10 @@ async function demarrer() {
   try { onglet = sessionStorage.getItem("onglet") || "jeu"; } catch { /* rien */ }
   if (ctx.ratt && onglet === "prof") onglet = "jeu";
   ouvrirOnglet(onglet);
+  // Après un rechargement, le prof retrouve son corrigé à la même question.
+  let corrigeSauve = null;
+  try { corrigeSauve = JSON.parse(sessionStorage.getItem("corrige") || "null"); } catch { /* rien */ }
+  if (corrigeSauve && ctx.backend.estProf() && !ctx.ratt) ouvrirCorrige(corrigeSauve.run, corrigeSauve.idx);
   setInterval(() => { rafraichirChrono(); ctx.ecouteurs.forEach((f) => f(ctx.etat, "tic")); }, 250);
 }
 

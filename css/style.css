@@ -62,6 +62,10 @@ code, pre, textarea { font-family: var(--mono); }
 }
 .bandeau.correction { border-left-color: var(--bleu); }
 .bandeau.fin { border-left-color: var(--vert); }
+.bandeau.corrige { border-left-color: var(--bleu); }
+.k-stats { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: .85rem; color: var(--doux); }
+.k-stats b { color: var(--texte); }
+.k-podium { display: inline-flex; gap: 10px; flex-wrap: wrap; }
 .bandeau-haut { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .q-numero { font-weight: 800; }
 .q-notion { font-size: .8rem; background: var(--fond); padding: 2px 8px; border-radius: 999px; color: var(--doux); }
