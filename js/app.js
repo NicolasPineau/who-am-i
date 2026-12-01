@@ -105,6 +105,7 @@ function insererDansRequete(texte) {
   const espaceAvant = avant && !/[\s(,.]$/.test(avant) ? " " : "";
   const espaceApres = apres && !/^[\s),;]/.test(apres) ? " " : "";
   t.value = avant + espaceAvant + texte + espaceApres + apres;
+  garderSqlCorrige();
   const pos = (avant + espaceAvant + texte).length;
   t.focus();
   t.setSelectionRange(pos, pos);
@@ -277,7 +278,7 @@ function tempsRestant() {
 
 let envoiEnCours = false;
 async function verifierReponse(sql, res, erreur) {
-  if (corrige) return; // Corrigé : la requête du prof n'est jamais envoyée.
+  if (corrige) { garderSqlCorrige(); return; } // Corrigé : la requête du prof n'est jamais envoyée.
   const q = questionCourante();
   if (!q) return;
   const run = q.run_id;
@@ -546,6 +547,15 @@ document.addEventListener("keydown", (e) => {
   allerA(corrige.idx + (e.key === "ArrowRight" ? 1 : -1));
 });
 
+// The teacher's query for each question is kept in localStorage, by evaluation and question.
+function garderSqlCorrige() {
+  if (!corrige) return;
+  const tout = lire("corrige-sql", {});
+  const parRun = tout[corrige.run] || (tout[corrige.run] = {});
+  parRun[corrige.idx] = $("#requete").value;
+  ecrire("corrige-sql", tout);
+}
+
 function afficherCorrige(nouvelleQuestion) {
   const actif = !!corrige && ctx.backend.estProf();
   $("#bandeau-corrige").hidden = !actif;
@@ -566,11 +576,12 @@ function afficherCorrige(nouvelleQuestion) {
     <span><b>${formatDuree(st.tempsMoyen)}</b> en moyenne</span>
     <span class="k-podium">${st.podium.map((p, i) => `<span title="${formatDuree(p.duree_ms)}">${medailles[i]} ${esc(p.nom)}</span>`).join("")}</span>`;
   if (nouvelleQuestion) {
-    $("#requete").value = "";
+    $("#requete").value = lire("corrige-sql", {})[corrige.run]?.[corrige.idx] || "";
     curseur = null;
     afficherResultat(M.executer(REQUETE_DEFAUT));
     afficherMessage("info", "Tape la requête avec la classe, puis clique sur OK.");
-    $("#requete").focus();
+    // A saved query is not focused, so the arrow keys still change the question.
+    if (!$("#requete").value) $("#requete").focus(); else $("#requete").blur();
   }
 }
 
@@ -707,6 +718,7 @@ async function demarrer() {
 
   const t = $("#requete");
   ["keyup", "click", "select", "input"].forEach((ev) => t.addEventListener(ev, memoriserCurseur));
+  t.addEventListener("input", garderSqlCorrige);
   t.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); executerRequete(); }
   });
@@ -714,7 +726,7 @@ async function demarrer() {
   $("#btn-reinit").addEventListener("click", () => {
     curseur = null;
     // Pendant une évaluation, on vide simplement le prompt (pas de requête toute faite)
-    if (ctx.etat.mode === "evaluation" || ctx.ratt || corrige) { t.value = ""; t.focus(); return; }
+    if (ctx.etat.mode === "evaluation" || ctx.ratt || corrige) { t.value = ""; garderSqlCorrige(); t.focus(); return; }
     t.value = REQUETE_DEFAUT;
     executerRequete({ evaluer: false });
   });
